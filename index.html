@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Plan our meals</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f5f1;--card:#fff;--ink:#1d2420;--soft:#5c665f;--line:#d5d9d3;--on:#1f6b4a;--onink:#fff;--bad:#a32d2d}
+@media (prefers-color-scheme:dark){:root{--bg:#151816;--card:#1f2421;--ink:#eef2ef;--soft:#a5afa8;--line:#3a423d;--on:#7fd0a8;--onink:#0f1f17;--bad:#f09595}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,sans-serif}
+main{max-width:480px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:26px;line-height:1.2;margin:0 0 4px}
+h2{font-size:18px;margin:0 0 10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}
+p{margin:0;color:var(--soft)}
+button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 14px;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--onink);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.grid{display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));gap:5px;align-items:center;text-align:center;font-size:13px;color:var(--soft)}
+.grid button{padding:0;width:100%;min-height:48px;font-size:18px}
+.grid b{display:block;color:var(--ink)}
+.stack button{width:100%;text-align:left}
+.each{list-style:none;margin:12px 0 0;padding:0}
+.each li{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:6px 0}
+.each span{display:flex;align-items:center;gap:6px}
+.each output{min-width:26px;text-align:center;font-weight:600}
+.each button{width:44px;padding:0;font-size:20px}
+.main{width:100%;margin-top:14px;min-height:52px;background:var(--on);border-color:var(--on);color:var(--onink);font-weight:600}
+.err{color:var(--bad);min-height:1.45em;margin-top:8px}
+pre{white-space:pre-wrap;font:inherit;margin:0 0 12px;user-select:all;-webkit-user-select:all}
+.tools{margin-top:10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Plan our meals</h1>
+<p>Only the meals you tap get planned.</p>
+<section><h2>Start from</h2><div class="row" id="start" role="group" aria-label="Start from"></div></section>
+<section><h2>Tap the meals you want</h2><div class="grid" id="grid"></div>
+<div class="row tools"><button type="button" id="dinners">All dinners</button><button type="button" id="clear">Clear</button></div></section>
+<section><h2>How many people are eating?</h2><div class="row" id="people" role="group" aria-label="People"></div>
+<ul class="each" id="each" aria-label="People for each meal"></ul></section>
+<section><h2>What are you in the mood for?</h2><div class="row" id="cuisines" role="group" aria-label="Cuisines"></div></section>
+<section><h2>Anything special?</h2><p style="margin-bottom:10px">Optional.</p><div class="row" id="focus" role="group" aria-label="Focus"></div></section>
+<section><h2>How much cooking?</h2><div class="row stack" id="cooking" role="group" aria-label="Cooking"></div></section>
+<section><h2>Where will you shop?</h2><div class="row" id="stores" role="group" aria-label="Stores"></div></section>
+<p class="err" id="err" role="alert"></p>
+<button type="button" class="main" id="make">Make my message</button>
+<section id="done" hidden tabindex="-1"><h2>Send this to the GroupMe group</h2><pre id="msg"></pre>
+<div class="row"><button type="button" id="share">Share</button><button type="button" id="copy">Copy</button></div>
+<p id="note" aria-live="polite" style="margin-top:10px">Share it to GroupMe, or copy it and paste it in the group.</p></section>
+</main>
+<script>
+"use strict";
+const WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],MO=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const $=id=>document.getElementById(id),MAX=12;
+const S={start:null,people:0,meals:{}};
+const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const press=(b,v)=>b.setAttribute("aria-pressed",String(v));
+const on=b=>b.getAttribute("aria-pressed")==="true";
+const el=(tag,text,parent)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(parent)parent.append(e);return e};
+const button=(text,parent,fn)=>{const b=el("button",text,parent);b.type="button";b.onclick=()=>{fn(b);stale()};return b};
+const toggle=(text,parent,fn)=>{const b=button(text,parent,fn);press(b,false);return b};
+const only=(parent,b)=>[...parent.children].forEach(x=>press(x,x===b));
+const picked=id=>[...$(id).children].filter(on).map(b=>b.textContent);
+const stale=()=>{$("done").hidden=true;$("err").textContent=""};
+const days=()=>Array.from({length:7},(_,i)=>add(S.start,i));
+const order=()=>days().flatMap((d,i)=>["lunch","dinner"].map(m=>i+m)).filter(k=>k in S.meals);
+
+function grid(){
+  const g=$("grid");g.replaceChildren();el("span","",g);
+  for(const d of days()){const s=el("span",undefined,g);el("b",WD[d.getDay()],s);s.append(d.getDate())}
+  for(const m of ["lunch","dinner"]){
+    el("span",m[0].toUpperCase()+m.slice(1),g);
+    days().forEach((d,i)=>{const k=i+m,b=toggle(k in S.meals?"✓":"",g,()=>{if(k in S.meals)delete S.meals[k];else S.meals[k]=S.people;const f=k;grid();each();g.querySelector(`[data-k="${f}"]`).focus()});
+      b.dataset.k=k;press(b,k in S.meals);b.setAttribute("aria-label",`${WD[d.getDay()]} ${d.getDate()} ${m}`)});
+  }
+}
+function each(){
+  const u=$("each");u.replaceChildren();
+  if(!S.people)return;
+  for(const k of order()){
+    const i=+k[0],m=k.slice(1),name=`${WD[days()[i].getDay()]} ${m}`,li=el("li",undefined,u);el("span",name,li);
+    const s=el("span",undefined,li);let out;
+    const step=(t,by,label)=>button(t,s,()=>{S.meals[k]=Math.min(MAX,Math.max(1,S.meals[k]+by));out.textContent=S.meals[k]}).setAttribute("aria-label",label);
+    step("−",-1,`Fewer people for ${name}`);out=el("output",S.meals[k],s);step("+",1,`More people for ${name}`);
+  }
+}
+function message(){
+  const list=m=>order().filter(k=>k.endsWith(m)).map(k=>`${WD[days()[+k[0]].getDay()]} ${S.meals[k]}`).join(", ")||"none";
+  const d=S.start;
+  return [`Meal plan from ${WD[d.getDay()]} ${MO[d.getMonth()]} ${d.getDate()}`,`Dinners: ${list("dinner")}`,`Lunches: ${list("lunch")}`,
+    `Cuisines: ${picked("cuisines").join(", ")}`,`Focus: ${picked("focus").join(", ")||"none"}`,`Cooking: ${picked("cooking")[0]}`,`Stores: ${picked("stores").join(", ")}`].join("\n");
+}
+const now=new Date(),today=add(now,0),monday=add(today,((8-today.getDay())%7)||7);
+const starts=[["Today",today],["Tomorrow",add(today,1)]];
+if(+monday!==+add(today,1))starts.push([`Mon ${MO[monday.getMonth()]} ${monday.getDate()}`,monday]);
+starts.forEach(([t,d],i)=>{const b=toggle(t,$("start"),b=>{only($("start"),b);S.start=d;S.meals={};grid();each()});if(i===1){press(b,true);S.start=d}});
+for(let n=1;n<=6;n++)toggle(String(n),$("people"),b=>{only($("people"),b);S.people=n;for(const k in S.meals)S.meals[k]=n;each()});
+const many=(id,names,solo)=>names.forEach(t=>toggle(t,$(id),b=>{const v=!on(b);[...$(id).children].forEach(x=>{if(v&&(t===solo||x.textContent===solo))press(x,false)});press(b,v)}));
+many("cuisines",["Indian","Chinese","Japanese","Korean","Thai","Italian","Mediterranean","Middle Eastern","Mexican","American","Surprise me"],"Surprise me");
+many("focus",["High protein","High fiber","Low carb","Family recipes"]);
+many("stores",["Aldi","Walmart","Costco","Trader Joe's","Wherever is cheapest"],"Wherever is cheapest");
+["Cook once or twice, eat leftovers","Cook every 2 or 3 days","Cook fresh most days"].forEach(t=>toggle(t,$("cooking"),b=>only($("cooking"),b)));
+$("dinners").onclick=()=>{for(let i=0;i<7;i++)if(!(i+"dinner" in S.meals))S.meals[i+"dinner"]=S.people;grid();each();stale()};
+$("clear").onclick=()=>{S.meals={};grid();each();stale()};
+$("make").onclick=()=>{
+  const bad=!order().length?["Tap at least one meal.","grid"]:!S.people?["Choose how many people are eating.","people"]:!picked("cuisines").length?["Pick a cuisine, or Surprise me.","cuisines"]
+    :!picked("cooking").length?["Choose how much cooking you want.","cooking"]:!picked("stores").length?["Pick a store, or Wherever is cheapest.","stores"]:null;
+  if(bad){$("err").textContent=bad[0];$(bad[1]).parentElement.scrollIntoView({block:"center"});return}
+  $("err").textContent="";$("msg").textContent=message();$("done").hidden=false;$("share").hidden=!navigator.share;$("done").scrollIntoView({block:"center"});$("done").focus();
+};
+$("share").onclick=async()=>{try{await navigator.share({text:$("msg").textContent})}catch(e){if(e.name!=="AbortError")$("note").textContent="Sharing didn't work. Tap Copy instead."}};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("msg").textContent);$("note").textContent="Copied. Paste it in the GroupMe group."}
+  catch{const r=document.createRange();r.selectNodeContents($("msg"));const s=getSelection();s.removeAllRanges();s.addRange(r);$("note").textContent="Selected. Press and hold to copy it."}};
+grid();each();
+</script>
+</body>
+</html>
